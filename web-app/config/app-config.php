@@ -377,9 +377,17 @@ function SkipNotUploadedDuplicateCredentials($CredentialsList)
         {
             if (substr($arr[$i], 0, 21) == substr($arr[$i + 1], 0, 21))
             {
-                $NewItemToRemove = (int)(substr($arr[$i], strlen($arr[$i]) - 10, 10));  // remove leading zeroes by converting to integer
-                $NotUploadedDuplicatesToSkip .=  "-" . $NewItemToRemove . "-";
-                
+                $NewItemToRemove = (int)(substr($arr[$i], strlen($arr[$i]) - 10, 10));
+                foreach ($CredentialsList as $checkRow) {
+                    if ((int) $checkRow['ecID'] === $NewItemToRemove
+                        && (!empty($checkRow['ecUploadedOn']) || !empty($checkRow['ecFileName']))) {
+                        $NewItemToRemove = 0;
+                        break;
+                    }
+                }
+                if ($NewItemToRemove > 0) {
+                    $NotUploadedDuplicatesToSkip .=  "-" . $NewItemToRemove . "-";
+                }
             }
         }
     }
@@ -472,15 +480,21 @@ function SkipUloadedCredentials ($UnprocessedRecords)
     $ProcessedArray = array();
     foreach ($UnprocessedRecords as $SingleRow)
     {
+        $hideFarFutureRenewal = (
+            !empty($SingleRow["ecExpiredDate"])
+            && $SingleRow["ecExpiredDate"] > $Expiration
+            && empty($SingleRow["ecUploadedOn"])
+            && empty($SingleRow["ecFileName"])
+        );
         if
             (
             (strpos ($RecordsToRemove, "-" . $SingleRow ["ecID"] . "-") !== false)
-            || 
-            ($SingleRow["ecExpiredDate"] > $Expiration)
+            ||
+            $hideFarFutureRenewal
             ||
             (strpos ($NotUploadedDuplicatesToSkip, "-" . $SingleRow ["ecID"] . "-") !== false)
             )
-        // ignore those in $RecordsToRemove plus all expiring in more than 90 days
+        // ignore duplicates / far-future open renewal rows (not uploaded files with valid expiration)
         
         {
             //print ("<br>MUST REMOVE " . $SingleRow ["ecID"]);

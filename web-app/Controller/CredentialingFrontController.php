@@ -33,68 +33,29 @@ class CredentialingFrontController extends AppController
             }
         }
         if(!empty($cond)) {
-            $condsStr = ' and '.implode(' and ', $cond);
+            $condsStr = implode(' and ', $cond);
         } else {
             $condsStr = '';
         }
-		  $cond = "ecUploadedOn is null {$condsStr} ";
-		  $today  = val::currentDate(MYSQL_DATE_TIME);
-	     $due ="";//"ecDueDate < '{$today}'";
-		
-		    // KEEP THIS!
-		$pending = EmployeeCredentialingModel::LoadEmployeeCredentialings($id,$cond,'',$due,'pending' );
 
+        // Same credentialing set as admin employee tab (not the old pending-only merge).
+        $allCreds = EmployeeCredentialingModel::LoadEmployeeCredentialings(
+            $id,
+            $condsStr,
+            ' ecUploadedOn ASC, ecDueDate DESC',
+            '',
+            'admin'
+        );
 
-		    // Get both completed and pending, there might be duplicates, merge them, remove duplicates
-        $PendingWithDuplicates = EmployeeCredentialingModel::LoadEmployeeCredentialings($id,$cond,'',$due,'pending' );
-        //echo "PENDING:<br>";
-        //print_r ($PendingWithDuplicates);
-        $CompletedWithDuplicates = EmployeeCredentialingModel::LoadEmployeeCredentialings($id,$cond,'',$due,'completed' );
-        //echo "COMPLETED:<br>";
-        //print_r ($CompletedWithDuplicates);
-
-        $MergedArrays = array_merge($PendingWithDuplicates, $CompletedWithDuplicates);
-        
-            // remove duplicates
-        $UniqueIDs = array();
-        $UniqueArray = array();
-        foreach ($MergedArrays as $Row)
-        {
-            if (!(in_array($Row["ecID"], $UniqueIDs)))
-            {
-                array_push($UniqueIDs, $Row["ecID"]);
-                array_push($UniqueArray, $Row);
+        $pending = [];
+        $completed = [];
+        foreach ($allCreds as $row) {
+            if (!empty($row['ecUploadedOn']) || !empty($row['ecFileName'])) {
+                $completed[] = $row;
+            } else {
+                $pending[] = $row;
             }
         }
-        
-        //echo "MERGED UNIQUE:<br>";
-        //print_r ($UniqueArray);
-        $pending = $UniqueArray;
-        
-        
-            // create combined array with only ecIDs of BOTH above arrays and remove duplicates
-        $BothIDs = array();
-        foreach ($PendingWithDuplicates as $SinglePending)
-        {
-            array_push($BothIDs, $SinglePending["ecID"]);
-        }
-        
-        foreach ($CompletedWithDuplicates as $SingleCompleted)
-        {
-            array_push($BothIDs, $SingleCompleted["ecID"]);
-        }
-        
-            // unique IDs which need to be shown - pending and completed
-        $BothIDs = array_unique($BothIDs);
-        
-        for ($i = 0; $i < count($BothIDs); $i++)
-        {
-            $CombinedPendingCompleted = array();
-        }
-        
-        
-        
-        
 
         $cond = [];
         if(filter_has_var(INPUT_GET, "credentialing1")) {
@@ -105,14 +66,24 @@ class CredentialingFrontController extends AppController
             }
         }
         if(!empty($cond)) {
-            $condsStr = ' and '.implode(' and ', $cond);
-        } else {
-            $condsStr = '';
+            $condsStr = implode(' and ', $cond);
+            $allCreds = EmployeeCredentialingModel::LoadEmployeeCredentialings(
+                $id,
+                $condsStr,
+                ' ecUploadedOn ASC, ecDueDate DESC',
+                '',
+                'admin'
+            );
+            $pending = [];
+            $completed = [];
+            foreach ($allCreds as $row) {
+                if (!empty($row['ecUploadedOn']) || !empty($row['ecFileName'])) {
+                    $completed[] = $row;
+                } else {
+                    $pending[] = $row;
+                }
+            }
         }
-//        $completed = EmployeeCredentialingModel::LoadEmployeeCredentialings($id, "ecUploadedOn is not null {$condsStr} and exists(select cpID from credentialing_positions where cpCID=ecCID and cpPID={$pid})");
-      $due ='';
-	   $cond = " (ecUploadedOn IS NOT NULL or ecFileName IS NOT NULL) {$condsStr}";
-   	   $completed = EmployeeCredentialingModel::LoadEmployeeCredentialings($id, $cond,'',$due,'completed');
 		
 		//echo 'COMPL>>>';echo "<pre>";print_r($completed);echo "</pre>";
 
@@ -165,7 +136,8 @@ class CredentialingFrontController extends AppController
         CredentialingView::RenderFrontCredentialings([
             "pending" => $pending,
             "completed" => $completed,
-            "previous" => $previous
+            "previous" => $previous,
+            "all" => $allCreds,
         ], $activePage);
 
 		 

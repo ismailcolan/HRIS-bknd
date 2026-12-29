@@ -176,7 +176,7 @@ class EmployeeModel extends ApplyFormModel {
 
     public static function GetActiveResponsibleForEmployees($managerID) {
         $data = self::data('afActive="Hired" and afRMID='.intval($managerID));
-        return $data;
+        return is_array($data) ? $data : [];
     }
 	
 	public static function listOnboardingIAmResponsibleFor($id){

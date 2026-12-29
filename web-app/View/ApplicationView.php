@@ -28,12 +28,12 @@ class ApplicationView extends AppView
 		 table::$cols[] = Array("SSN", "afSSNmb");
         table::$cols[] = Array("E-mail", "afEmail");
 		
-		 if (in_array(ApplicationController::$rq, ["employees-terminated"])) {
+		 if (in_array($rq, ["employees-terminated"])) {
             table::$cols[] = Array("Position", "afHiredPosition");
             table::$cols[] = Array("Company", "afCompany");
             
         }
-        else if (in_array(ApplicationController::$rq, ["hired"/*, "manager-hired"*/])) {
+        else if (in_array($rq, ["hired"/*, "manager-hired"*/])) {
 			  
             table::$cols[] = Array("Position", "afHiredPosition");
             table::$cols[] = Array("Company", "afCompany");
@@ -49,28 +49,28 @@ class ApplicationView extends AppView
             }
         }
 
-        if (in_array(ApplicationController::$rq, ["for-interview", "for-decision"])) {
+        if (in_array($rq, ["for-interview", "for-decision"])) {
             table::$cols[] = Array("Rating", "afRating");
         }
 
 
-        if (in_array(ApplicationController::$rq, ["hired",/*"manager-hired",*/"employees-terminated"])) {
+        if (in_array($rq, ["hired",/*"manager-hired",*/"employees-terminated"])) {
             table::$cols[] = Array($lbls[($c = $pg["pfx"] . "StartDate")], $c, array("style"=>"width:10em","class" => "link", "filtered" => false));
         } else {
             table::$cols[] = Array($lbls[($c = $pg["pfx"] . "Added")], $c, array("class" => "link", "filtered" => false));
         }
 		
-		 if (in_array(ApplicationController::$rq, ["employees-terminated"])){
+		 if (in_array($rq, ["employees-terminated"])){
 		   table::$cols[] = Array('Date Left', $pg["pfx"] . "DateLeaving", array("style"=>"width:10em","class" => "link", "filtered" => false));	 
 		 }
 
-        if (in_array(ApplicationController::$rq, ["hired"])) {
+        if (in_array($rq, ["hired"])) {
             if (!isset(AppModel::$admin["waaAFID"])) {
                 table::$cols[] = Array("", "Pass", array("class" => "link", "sort" => false));
             }
         }
 		
-		 if (in_array(ApplicationController::$rq, ["employees-terminated"])){
+		 if (in_array($rq, ["employees-terminated"])){
 		   table::$cols[] = Array('Terminated Or Retired', $pg["pfx"] . "TerminatedOrRetired", array("style"=>"width:15em","filtered" =>true));	 
 		 }
 	//echo $query;exit;
@@ -82,7 +82,7 @@ class ApplicationView extends AppView
         }
 
         foreach (table::$data as $r => &$cells) {
-			  if (in_array(ApplicationController::$rq, ["hired","employees-terminated"])) {
+			  if (in_array($rq, ["hired","employees-terminated"])) {
         		   $cells[$pg["pfx"] . "DateLeaving"] = val::convDate(MYSQL_DATE,USER_DATE,$cells[$pg["pfx"] . "DateLeaving"]);
             }
 			
@@ -166,7 +166,7 @@ class ApplicationView extends AppView
                 $cells["afEmail"] = form::linkOut("mailto:" . $cells[$pg["pfx"] . "Email"], $cells[$pg["pfx"] . "Email"]);
                 
 				
-				if (in_array(ApplicationController::$rq, ["hired","employees-terminated"])) {
+				if (in_array($rq, ["hired","employees-terminated"])) {
                     $cells[$pg["pfx"] . "StartDate"] = val::convDate(MYSQL_DATE,USER_DATE,$cells[$pg["pfx"] . "StartDate"]);
 					   //$cells[$pg["pfx"] . "DateLeaving"] = val::convDate(MYSQL_DATE,USER_DATE,$cells[$pg["pfx"] . "DateLeaving"]);
 						//date(USER_DATE, strtotime($cells[$pg["pfx"] . "StartDate"]));//<<<
@@ -177,13 +177,16 @@ class ApplicationView extends AppView
 					   //date(USER_DATE, strtotime($cells[$pg["pfx"] . "Added"]));
                 }
 				
-                if (in_array(ApplicationController::$rq, ["hired", "manager-hired"])) {
+                if (in_array($rq, ["hired", "manager-hired"])) {
                     $cells["afHiredPosition"] = htmlspecialchars($cells["afHiredPosition"]);
 					   
 					   if ($cells["afIsManager"]=='yes') {
 						  
-						   $data=EmployeeModel::GetActiveResponsibleForEmployees($cells["afID"]);
-						   $c=count($data);
+						   $data = EmployeeModel::GetActiveResponsibleForEmployees($cells["afID"]);
+						   if (!is_array($data)) {
+							   $data = [];
+						   }
+						   $c = count($data);
 						   if ($c==0) 
 								$add='manager: No assigned employees';
 						   else {
@@ -216,7 +219,7 @@ class ApplicationView extends AppView
                     $cells["afName"] = "<img src='" . WP . $imgFile .'?_r='.rand(0,9999). "' style='height: 50px; margin: 5px;' />" . $cells["afName"];
                 }
 
-                if (in_array(ApplicationController::$rq, ["hired"])) {
+                if (in_array($rq, ["hired"])) {
                     $cells["Pass"] = form::linkOut($pg["password"]["url"] . "?id=" . $cells[$pg["key"]], "<span class='fa fa-key'></span>", ["class" => "tbl-ico", "title" => "Change employee password"]);
                 }
 

@@ -32,7 +32,7 @@ class EmployeeView extends ApplicationView
 		
 		
 		foreach(array($year,$next_year) as $y){
-			$total1 = cf::getEmployeePaidDaysOff($y,$eID); //<<<< DaysOffFrontModel::getDefaultDays($eID,$y,'Vacation');
+			$total1 = DaysOffFrontModel::getDefaultDays($eID, $y, 'Vacation');
 			$used1 = DaysOffFrontModel::getUsedDays($eID,$y,['Vacation','Sick leave'],'paid');
 			$remain1 = $total1-$used1;
 			if ($remain1<0) $remain1=0;
@@ -965,6 +965,10 @@ class EmployeeView extends ApplicationView
             }
         }
 
+        if (!empty(EmployeeController::$id) && ($data['afActive'] ?? '') === 'Hired') {
+            EmployeeCredentialingModel::syncCredentialingsForEmployee((int) EmployeeController::$id);
+        }
+
         $creds = EmployeeCredentialingModel::LoadEmployeeCredentialings(
 				EmployeeController::$id,""," ecUploadedOn ASC, ecDueDate DESC",'','admin');
 								
@@ -1818,21 +1822,17 @@ echo '
 			}
 			</script>');
 /*******************   END SALART TYPE AND JA ****************/
-			$d=date('Y',strtotime($data['afStartDate']));
-			/********
-			if (date('Y')==$d){
-				$cf=cf::getDaysToAsPercent($data['afStartDate']);
-				$days=round($data['afVacationDays']*$cf);
-				$hintArr=array('hint'=>
-				"<span style=\"color:blue\">INFO: For year {$d} paid days are {$days} for set {$data['afVacationDays']} days.</span>");
-			}
-			else $hintArr=array();
-			***********/
+			$startYear = (int) val::convDate(MYSQL_DATE, 'Y', $data['afStartDate']);
             $opt=['id'=>'vacdays','style'=>'width:8em'];
             if ($data['afVacationDaysLastChanged'] != null && $data['afVacationDaysLastChanged'] !='0000-00-00')
                 $hint = 'Changed by admin';
-            else 
+            else
                 $hint = 'Default days';
+            if ($startYear === (int) date('Y') && !empty($data['afVacationDays']) && !cf::employeeVacationDaysAdminOverridden($data)) {
+                $proratedVac = cf::applyFirstYearDaysOffProration((int) $data['afVacationDays'], $data['afStartDate'], $startYear);
+                $proratedCe = cf::applyFirstYearDaysOffProration((int) $data['afCEDays'], $data['afStartDate'], $startYear);
+                $hint .= " — prorated for {$startYear}: {$proratedVac} vacation / {$proratedCe} CE";
+            }
             
              if (isset($data['afVacationDays']) &&  $data['afVacationDays']==0  ) {
                 $opt=['value'=>0,'id'=>'cedays','style'=>'width:5em'];

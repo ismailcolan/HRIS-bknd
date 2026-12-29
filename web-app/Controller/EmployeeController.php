@@ -1419,6 +1419,9 @@ public static function SyncPasswordToAdminAccount($employeeId, $newPass)
         }
 
         db::Save(ApplyFormModel::saveQueries(), self::$id, self::$pg['tbl'], self::__DUMP__) ? msg::set(TXT_SAVE_OK, "success") : msg::set(TXT_SAVE_ERROR, "error");
+        if (!empty($id)) {
+            EmployeeCredentialingModel::syncCredentialingsForEmployee((int) $id);
+        }
         // ********   HERE UPDATE pastDaysPastYears begin **********/
         $year = date('Y');
         $AFID=self::$data['afID'];

@@ -111,7 +111,9 @@ function uploadCredentialingFile(ID, withExpDate,ExpDate,ComplDate) {
 		jQuery('#complBlock').show();
 		jQuery('input[name="credentialingComplDate"]').next('.input-hint').html(
 		'Example: '+USER_DATE_EXAMPLE+'<span style="color:red;margin-left:20px">No earlier than : '+ComplDate+'</span>'
-		)
+		);
+	} else {
+		jQuery('#complBlock').hide();
 	}
 	jQuery('#compl-date-field').val(ComplDate);
 
