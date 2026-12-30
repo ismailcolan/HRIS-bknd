@@ -32,7 +32,7 @@ class EmployeeView extends ApplicationView
 		
 		
 		foreach(array($year,$next_year) as $y){
-			$total1 = cf::getEmployeePaidDaysOff($y,$eID); //<<<< DaysOffFrontModel::getDefaultDays($eID,$y,'Vacation');
+			$total1 = DaysOffFrontModel::getDefaultDays($eID, $y, 'Vacation');
 			$used1 = DaysOffFrontModel::getUsedDays($eID,$y,['Vacation','Sick leave'],'paid');
 			$remain1 = $total1-$used1;
 			if ($remain1<0) $remain1=0;
@@ -965,12 +965,16 @@ class EmployeeView extends ApplicationView
             }
         }
 
+        if (!empty(EmployeeController::$id) && ($data['afActive'] ?? '') === 'Hired') {
+            EmployeeCredentialingModel::syncCredentialingsForEmployee((int) EmployeeController::$id);
+        }
+
         $creds = EmployeeCredentialingModel::LoadEmployeeCredentialings(
 				EmployeeController::$id,""," ecUploadedOn ASC, ecDueDate DESC",'','admin');
 								
 //echo '<pre>';print_r($creds);echo '</pre>';
 
-        $onboardingActive = (filter_has_var(INPUT_GET, "cmd") && filter_input(INPUT_GET, "cmd", FILTER_SANITIZE_STRING) === "undo");
+        $onboardingActive = (filter_has_var(INPUT_GET, "cmd") && cf::requestStr(INPUT_GET, "cmd") === "undo");
 
         if ($onboardingActive) {
             form::Tag("Profile", "button", ["type" => "button", "id" => "employee_record_button", "class" => "btn btn-secondary"]);
@@ -988,7 +992,7 @@ class EmployeeView extends ApplicationView
         }
 		
 		
-		$offboardingActive = (filter_has_var(INPUT_GET, "cmd") && filter_input(INPUT_GET, "cmd", FILTER_SANITIZE_STRING) === "undo");
+		$offboardingActive = (filter_has_var(INPUT_GET, "cmd") && cf::requestStr(INPUT_GET, "cmd") === "undo");
 
       
 		if ($data["afActive"]=='Terminated' || !empty($data["afDateLeaving"])) {
@@ -1818,21 +1822,17 @@ echo '
 			}
 			</script>');
 /*******************   END SALART TYPE AND JA ****************/
-			$d=date('Y',strtotime($data['afStartDate']));
-			/********
-			if (date('Y')==$d){
-				$cf=cf::getDaysToAsPercent($data['afStartDate']);
-				$days=round($data['afVacationDays']*$cf);
-				$hintArr=array('hint'=>
-				"<span style=\"color:blue\">INFO: For year {$d} paid days are {$days} for set {$data['afVacationDays']} days.</span>");
-			}
-			else $hintArr=array();
-			***********/
+			$startYear = (int) val::convDate(MYSQL_DATE, 'Y', $data['afStartDate']);
             $opt=['id'=>'vacdays','style'=>'width:8em'];
             if ($data['afVacationDaysLastChanged'] != null && $data['afVacationDaysLastChanged'] !='0000-00-00')
                 $hint = 'Changed by admin';
-            else 
+            else
                 $hint = 'Default days';
+            if ($startYear === (int) date('Y') && !empty($data['afVacationDays']) && !cf::employeeVacationDaysAdminOverridden($data)) {
+                $proratedVac = cf::applyFirstYearDaysOffProration((int) $data['afVacationDays'], $data['afStartDate'], $startYear);
+                $proratedCe = cf::applyFirstYearDaysOffProration((int) $data['afCEDays'], $data['afStartDate'], $startYear);
+                $hint .= " — prorated for {$startYear}: {$proratedVac} vacation / {$proratedCe} CE";
+            }
             
              if (isset($data['afVacationDays']) &&  $data['afVacationDays']==0  ) {
                 $opt=['value'=>0,'id'=>'cedays','style'=>'width:5em'];
@@ -2028,7 +2028,9 @@ echo '
                     $list["positions"][0] = "Not sure";
                 } else {
                     $missed = PositionModel::dataById($data[$f]);
-                    $list["positions"][$data[$f]] = $missed["pName"];
+                    $list["positions"][$data[$f]] = (is_array($missed) && isset($missed["pName"]))
+                        ? $missed["pName"]
+                        : "Unknown position (#{$data[$f]})";
                 }
             }
             $list["positions"] = [$data[$f] => $list["positions"][$data[$f]]];
@@ -2378,7 +2380,7 @@ echo '
         return $imgSrc;
     }
 
-    public static function RenderFrontEmployeeList($emplList = [], $totalCnt = 0, $currentPage = 1, $pageSize)
+    public static function RenderFrontEmployeeList($emplList, $totalCnt, $currentPage, $pageSize)
     {
         form::openDiv(array('class' => "content bg-white"));
         form::openDiv(array('class' => "row"));
@@ -2467,9 +2469,9 @@ echo '
         form::openTag("form", array("method" => "GET", "enctype" => "multipart/form-data", "validate" => true, 
 		"class" => "form-horizontal"));
 
-        form::inpField("First Name", "firstname", filter_input(INPUT_GET, "firstname", FILTER_SANITIZE_STRING), $args);
+        form::inpField("First Name", "firstname", cf::requestStr(INPUT_GET, "firstname"), $args);
 
-        form::inpField("Last Name", "lastname", filter_input(INPUT_GET, "lastname", FILTER_SANITIZE_STRING), $args);
+        form::inpField("Last Name", "lastname", cf::requestStr(INPUT_GET, "lastname"), $args);
 
         form::inpSelect("Position", "position", array("-1" => "Any") + PositionModel::AllActiveKeyName(), filter_input(INPUT_GET, "position", FILTER_SANITIZE_NUMBER_INT), $args + array("skip-empty" => 1));
 
@@ -2484,13 +2486,13 @@ echo '
         form::closeDiv(array("class" => "row"));
     }
 
-    public static function RenderPager($totalCnt = 1, $currentPage = 1, $pageSize)
+    public static function RenderPager($totalCnt, $currentPage, $pageSize)
     {
         $query = [];
         $fields = ["firstname", "lastname", "position", "office"];
         foreach ($fields as $field) {
             if (filter_has_var(INPUT_GET, $field)) {
-                $query[] = $field . "=" . filter_input(INPUT_GET, $field, FILTER_SANITIZE_STRING);
+                $query[] = $field . "=" . cf::requestStr(INPUT_GET, );
             }
         }
         $paging = new paging($totalCnt, $currentPage, $pageSize);

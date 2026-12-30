@@ -167,8 +167,22 @@ class cf extends cfCore {
 	 * @return	(boolean)				mail() function return value
 	 */
 	public static function sendMail($to = '', $subject = '', $message = '', $from_name = '', $from = '', $return = '', $cc = '', $bcc = ''){
-		if(empty($to)){
+		$to = trim((string)$to);
+		if ($to === '') {
 			return false;
+		}
+		if ($from === '' && !empty($GLOBALS['EMAIL_MAILER_ADDRESS'])) {
+		    $from = $GLOBALS['EMAIL_MAILER_ADDRESS'];
+		} elseif ($from === '' && defined('EMAIL_MAILER_ADDRESS')) {
+		    $from = EMAIL_MAILER_ADDRESS;
+		}
+		if ($from_name === '' && !empty($GLOBALS['EMAIL_MAILER_NAME'])) {
+		    $from_name = $GLOBALS['EMAIL_MAILER_NAME'];
+		} elseif ($from_name === '' && defined('EMAIL_MAILER_NAME')) {
+		    $from_name = EMAIL_MAILER_NAME;
+		}
+		if ($return === '' && $from !== '') {
+		    $return = $from;
 		}
         if(LOCAL){
             $subjectOriginal = $subject;
@@ -408,23 +422,63 @@ class cf extends cfCore {
 	}
 
 /**
- * Count the number of working days in year of date
- * and returns working days till date DIVIDED BY  all working 
- * days in this year
+ * Fraction of the calendar year worked when an employee starts mid-year.
+ * Uses months (inclusive): June start => 7/12, July => 6/12, etc.
  *
- * @param   string  $date    Start date ('YYYY-MM-DD' format)
- * @return  float            Number of working days ('zero' on error)
- *
+ * @param string      $date    Employee start date
+ * @param int|string|null $forYear  Year being calculated; if not the start year, returns 1.0
  */
- 
-public static function getDaysToAsPercent($date){
-	$d=DateTime::createFromFormat('Y-m-d',$date);
-	$_d=$d->format('Y');
-	$d1=DateTime::createFromFormat('Y-m-d',$_d.'-12-31');
-	$total = date("z", $d1->getTimestamp())+1;
-	$rest=$total - date('z', strtotime($date))+1;
-	$cf=$rest/$total;
-	return $cf;
+public static function getDaysToAsPercent($date, $forYear = null){
+	$startYmd = val::convDate(MYSQL_DATE, 'Y-m-d', $date);
+	if ($startYmd === '' || $startYmd === false) {
+		$ts = strtotime($date);
+		if ($ts === false) {
+			return 1.0;
+		}
+		$startYmd = date('Y-m-d', $ts);
+	}
+	$startYear = (int) substr($startYmd, 0, 4);
+	$startMonth = (int) substr($startYmd, 5, 2);
+	if ($forYear !== null && (int) $forYear !== $startYear) {
+		return 1.0;
+	}
+	if ($startMonth < 1 || $startMonth > 12) {
+		return 1.0;
+	}
+	$monthsRemaining = 12 - $startMonth + 1;
+	return $monthsRemaining / 12;
+}
+
+/**
+ * Prorate annual vacation/CE days for the employee's first partial calendar year.
+ */
+public static function applyFirstYearDaysOffProration($annualDays, $startDate, $year)
+{
+	$annualDays = (int) $annualDays;
+	if ($annualDays <= 0) {
+		return $annualDays;
+	}
+	$startYmd = val::convDate(MYSQL_DATE, 'Y-m-d', $startDate);
+	if ($startYmd === '' || $startYmd === false) {
+		$ts = strtotime($startDate);
+		$startYmd = ($ts !== false) ? date('Y-m-d', $ts) : '';
+	}
+	if ($startYmd === '') {
+		return $annualDays;
+	}
+	$startYear = (int) substr($startYmd, 0, 4);
+	if ((int) $year !== $startYear) {
+		return $annualDays;
+	}
+	$fraction = self::getDaysToAsPercent($startDate, $year);
+	return (int) round($annualDays * $fraction);
+}
+
+public static function employeeVacationDaysAdminOverridden(array $employeeRow)
+{
+	return isset($employeeRow['afVacationDaysLastChanged'])
+		&& $employeeRow['afVacationDaysLastChanged'] !== ''
+		&& $employeeRow['afVacationDaysLastChanged'] !== '0000-00-00';
 }
 
 /**
@@ -569,9 +623,58 @@ public static function getWorkdaysBetween($date1, $date2, $workSat = FALSE, $pat
 		return 1;
 	}
     
+    public static function employeeHasReachedYear3ByYearEnd($dateHired, $year)
+    {
+        $hiredYmd = val::convDate(MYSQL_DATE, 'Y-m-d', $dateHired);
+        if ($hiredYmd === '' || $hiredYmd === false || $hiredYmd === '0000-00-00') {
+            $ts = strtotime($dateHired);
+            $hiredYmd = ($ts !== false) ? date('Y-m-d', $ts) : '';
+        }
+        if ($hiredYmd === '' || $hiredYmd === '0000-00-00') {
+            return false;
+        }
+        $hired = DateTime::createFromFormat('Y-m-d', $hiredYmd);
+        $yearEnd = DateTime::createFromFormat('Y-m-d', ((int) $year) . '-12-31');
+        if (!$hired || !$yearEnd) {
+            return false;
+        }
+        $thirdAnniversary = clone $hired;
+        $thirdAnniversary->modify('+3 years');
+        return $yearEnd >= $thirdAnniversary;
+    }
+
+    public static function getPositionYear3VacationDays(array $employeeRow, $year)
+    {
+        $pid = isset($employeeRow['afHiredForPID']) ? (int) $employeeRow['afHiredForPID'] : 0;
+        if ($pid <= 0) {
+            return null;
+        }
+        $pos = db::PrepareLoadSingleRow("SELECT pVacationDays, pVacationDaysFromYear3 FROM positions WHERE pID=" . $pid);
+        if ($pos === false) {
+            return null;
+        }
+        $year3Days = isset($pos['pVacationDaysFromYear3']) ? (int) $pos['pVacationDaysFromYear3'] : 0;
+        if ($year3Days <= 0) {
+            return null;
+        }
+        $baseDays = isset($pos['pVacationDays']) ? (int) $pos['pVacationDays'] : 0;
+        $hired = (!empty($employeeRow['afDateHired']) && $employeeRow['afDateHired'] !== '0000-00-00')
+            ? $employeeRow['afDateHired']
+            : (isset($employeeRow['afStartDate']) ? $employeeRow['afStartDate'] : '');
+        if (self::employeeHasReachedYear3ByYearEnd($hired, $year)) {
+            return $year3Days;
+        }
+        return $baseDays;
+    }
+
     public static function getPolicy($afID){
             $q="SELECT * FROM `apply_forms` WHERE afID  =".$afID."  AND `afActive` = 'Hired'";
             $res=db::PrepareLoadSingleRow($q);
+
+            $positionDays = is_array($res) ? self::getPositionYear3VacationDays($res, date('Y')) : null;
+            if ($positionDays !== null) {
+                return $positionDays;
+            }
             
             $dateStart = val::convDate(MYSQL_DATE,'Y-m-d',$res['afStartDate']);
             $dateNow = date('Y-m-d');
@@ -592,36 +695,34 @@ public static function getWorkdaysBetween($date1, $date2, $workSat = FALSE, $pat
         
         $q="SELECT * FROM `apply_forms` WHERE afID  =".$afID."  AND `afActive` = 'Hired'";
 		$res=db::PrepareLoadSingleRow($q);
-        //echo '>>>>>>>>><pre>';print_r($res);exit;
-        if(isset($res['afVacationDays']) && $res['afVacationDays'] != 0 ) return $res['afVacationDays'];
-       // if(!isset($res['afVacationDaysLastChanged'])) {
-        if (
-            ! isset($res['afVacationDaysLastChanged'])  
-            || $res['afVacationDaysLastChanged'] == '0000-00-00' 
-            ) { 
-                //self::getEmployeePastPaidDaysOff($year,$afID);
-            }
-            else {
-                return $res['afVacationDays'];
-            }
-       // }
-        $lastChanged = $res['afVacationDaysLastChanged'];
-        
-        if($lastChanged == '0000-00-00' || empty($lastChanged) || (!empty($lastChanged) && 2021 <= val::convDate(MYSQL_DATE,'Y',$lastChanged)) )
-		if ($res !== false){
+        if ($res === false) {
+            return 0;
+        }
+
+        $adminOverride = self::employeeVacationDaysAdminOverridden($res);
+        if ($adminOverride) {
+            return (int) $res['afVacationDays'];
+        }
+
+        $positionDays = self::getPositionYear3VacationDays($res, $year);
+        if ($positionDays !== null) {
+            $annual = $positionDays;
+        } elseif (isset($res['afVacationDays']) && $res['afVacationDays'] != '' && (int) $res['afVacationDays'] > 0) {
+            $annual = (int) $res['afVacationDays'];
+        } else {
             $dateStart = val::convDate(MYSQL_DATE,'Y-m-d',$res['afStartDate']);
             $dateNow = $year.'-'.date('m-d');
             $diff = self::dateDifference($dateStart,$dateNow);
-            //echo '>>>>'.$year.' '.$dateStart.' NOW:'.$dateNow.' '.$diff.'<br>';
             if ($year >= '2021'){ 
-               if ($diff <  1) return 5;
-               if ($diff >= 1 && $diff< 3) return  10;
-               if ($diff >= 3) return  20 ;
-
+               if ($diff <  1) $annual = 5;
+               elseif ($diff >= 1 && $diff< 3) $annual = 10;
+               else $annual = 20;
+            } else {
+                $annual = 20;
             }
-            else return 20;
         }
-        else return $res['afVacationDays'];
+
+        return self::applyFirstYearDaysOffProration($annual, $res['afStartDate'], $year);
     }
     
     public static function  getDaysBetween2Dates($date_1, $date_2, $absolute = true)

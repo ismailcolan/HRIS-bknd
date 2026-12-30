@@ -28,12 +28,12 @@ class ApplicationView extends AppView
 		 table::$cols[] = Array("SSN", "afSSNmb");
         table::$cols[] = Array("E-mail", "afEmail");
 		
-		 if (in_array(ApplicationController::$rq, ["employees-terminated"])) {
+		 if (in_array($rq, ["employees-terminated"])) {
             table::$cols[] = Array("Position", "afHiredPosition");
             table::$cols[] = Array("Company", "afCompany");
             
         }
-        else if (in_array(ApplicationController::$rq, ["hired"/*, "manager-hired"*/])) {
+        else if (in_array($rq, ["hired"/*, "manager-hired"*/])) {
 			  
             table::$cols[] = Array("Position", "afHiredPosition");
             table::$cols[] = Array("Company", "afCompany");
@@ -49,28 +49,28 @@ class ApplicationView extends AppView
             }
         }
 
-        if (in_array(ApplicationController::$rq, ["for-interview", "for-decision"])) {
+        if (in_array($rq, ["for-interview", "for-decision"])) {
             table::$cols[] = Array("Rating", "afRating");
         }
 
 
-        if (in_array(ApplicationController::$rq, ["hired",/*"manager-hired",*/"employees-terminated"])) {
+        if (in_array($rq, ["hired",/*"manager-hired",*/"employees-terminated"])) {
             table::$cols[] = Array($lbls[($c = $pg["pfx"] . "StartDate")], $c, array("style"=>"width:10em","class" => "link", "filtered" => false));
         } else {
             table::$cols[] = Array($lbls[($c = $pg["pfx"] . "Added")], $c, array("class" => "link", "filtered" => false));
         }
 		
-		 if (in_array(ApplicationController::$rq, ["employees-terminated"])){
+		 if (in_array($rq, ["employees-terminated"])){
 		   table::$cols[] = Array('Date Left', $pg["pfx"] . "DateLeaving", array("style"=>"width:10em","class" => "link", "filtered" => false));	 
 		 }
 
-        if (in_array(ApplicationController::$rq, ["hired"])) {
+        if (in_array($rq, ["hired"])) {
             if (!isset(AppModel::$admin["waaAFID"])) {
                 table::$cols[] = Array("", "Pass", array("class" => "link", "sort" => false));
             }
         }
 		
-		 if (in_array(ApplicationController::$rq, ["employees-terminated"])){
+		 if (in_array($rq, ["employees-terminated"])){
 		   table::$cols[] = Array('Terminated Or Retired', $pg["pfx"] . "TerminatedOrRetired", array("style"=>"width:15em","filtered" =>true));	 
 		 }
 	//echo $query;exit;
@@ -82,7 +82,7 @@ class ApplicationView extends AppView
         }
 
         foreach (table::$data as $r => &$cells) {
-			  if (in_array(ApplicationController::$rq, ["hired","employees-terminated"])) {
+			  if (in_array($rq, ["hired","employees-terminated"])) {
         		   $cells[$pg["pfx"] . "DateLeaving"] = val::convDate(MYSQL_DATE,USER_DATE,$cells[$pg["pfx"] . "DateLeaving"]);
             }
 			
@@ -166,7 +166,7 @@ class ApplicationView extends AppView
                 $cells["afEmail"] = form::linkOut("mailto:" . $cells[$pg["pfx"] . "Email"], $cells[$pg["pfx"] . "Email"]);
                 
 				
-				if (in_array(ApplicationController::$rq, ["hired","employees-terminated"])) {
+				if (in_array($rq, ["hired","employees-terminated"])) {
                     $cells[$pg["pfx"] . "StartDate"] = val::convDate(MYSQL_DATE,USER_DATE,$cells[$pg["pfx"] . "StartDate"]);
 					   //$cells[$pg["pfx"] . "DateLeaving"] = val::convDate(MYSQL_DATE,USER_DATE,$cells[$pg["pfx"] . "DateLeaving"]);
 						//date(USER_DATE, strtotime($cells[$pg["pfx"] . "StartDate"]));//<<<
@@ -177,13 +177,16 @@ class ApplicationView extends AppView
 					   //date(USER_DATE, strtotime($cells[$pg["pfx"] . "Added"]));
                 }
 				
-                if (in_array(ApplicationController::$rq, ["hired", "manager-hired"])) {
+                if (in_array($rq, ["hired", "manager-hired"])) {
                     $cells["afHiredPosition"] = htmlspecialchars($cells["afHiredPosition"]);
 					   
 					   if ($cells["afIsManager"]=='yes') {
 						  
-						   $data=EmployeeModel::GetActiveResponsibleForEmployees($cells["afID"]);
-						   $c=count($data);
+						   $data = EmployeeModel::GetActiveResponsibleForEmployees($cells["afID"]);
+						   if (!is_array($data)) {
+							   $data = [];
+						   }
+						   $c = count($data);
 						   if ($c==0) 
 								$add='manager: No assigned employees';
 						   else {
@@ -198,17 +201,17 @@ class ApplicationView extends AppView
    
 					  }
 					   
-                    $cells["afDepartment"] = htmlspecialchars($cells["afDepartment"]);
-                    $cells["afOffice"] = htmlspecialchars($cells["afOffice"]);
+                    $cells["afDepartment"] = htmlspecialchars((string)($cells["afDepartment"] ?? ''));
+                    $cells["afOffice"] = htmlspecialchars((string)($cells["afOffice"] ?? ''));
 //                    if($cells["afRMID"] == MANAGER_ID) { $cells["afManager"] = MANAGER_NAME; }
 //                    else { $cells["afManager"] = htmlspecialchars($cells["afManager"]); };
-                    $cells["afManager"] = htmlspecialchars($cells["afManager"]);
-					$cells["afCompany"] = htmlspecialchars($companies[$cells["afCompany"]]);
+                    $cells["afManager"] = htmlspecialchars((string)($cells["afManager"] ?? ''));
+					$cells["afCompany"] = htmlspecialchars((string)($companies[$cells["afCompany"]] ?? ''));
 								//htmlspecialchars(CompanyModel::GetShortName($cells["afCompany"]));
                 } else {
-                    $cells["afJob"] = htmlspecialchars($cells["afJob"]);
+                    $cells["afJob"] = htmlspecialchars((string)($cells["afJob"] ?? ''));
 					   if ($cells["afPosition"]=='HR Manager') $cells["afPosition"]='Not sure';
-                    $cells["afPosition"] = htmlspecialchars($cells["afPosition"]);
+                    $cells["afPosition"] = htmlspecialchars((string)($cells["afPosition"] ?? ''));
                 }
 
                 $imgFile = ApplyFormModel::IMG_PATH . str_replace("{---LiveID---}", $cells[$pg["key"]], ApplyFormModel::IMG_FILENAME);
@@ -216,7 +219,7 @@ class ApplicationView extends AppView
                     $cells["afName"] = "<img src='" . WP . $imgFile .'?_r='.rand(0,9999). "' style='height: 50px; margin: 5px;' />" . $cells["afName"];
                 }
 
-                if (in_array(ApplicationController::$rq, ["hired"])) {
+                if (in_array($rq, ["hired"])) {
                     $cells["Pass"] = form::linkOut($pg["password"]["url"] . "?id=" . $cells[$pg["key"]], "<span class='fa fa-key'></span>", ["class" => "tbl-ico", "title" => "Change employee password"]);
                 }
 
@@ -401,6 +404,10 @@ class ApplicationView extends AppView
         } else {
             $isManager = false;
         }
+        if (RoleHelper::isInterviewer()) {
+            $args = self::$fldArgsBase + array("readonly" => "readonly");
+            $readonly = true;
+        }
 
         $args1 = $args;
         $args1["class"] = "form-control width-70 left";
@@ -425,7 +432,11 @@ class ApplicationView extends AppView
         form::codeStyle(true, 1, false);
         form::openTag("div", array("class" => "form-panel"/*, "style"=>"max-width:700px; margin: 20px auto 0px;"*/));
         form::$ofsetIndentsCount = 2;
-        form::openTag("form", array("method" => "post", "enctype" => "multipart/form-data", "validate" => true, "class" => "form-horizontal"));
+        if (RoleHelper::isInterviewer()) {
+            form::openTag("div", array("class" => "form-horizontal"));
+        } else {
+            form::openTag("form", array("method" => "post", "enctype" => "multipart/form-data", "validate" => true, "class" => "form-horizontal"));
+        }
 		 
 		 /*********************************
 		 if (!empty($data['afConnectedToProfile']) && $data['afConnectedToProfile']!=' '){
@@ -529,9 +540,10 @@ class ApplicationView extends AppView
             $f = $pg["pfx"] . "PID";
             $position = PositionModel::dataById($data[$f]);
 
+            $applyPositionName = (is_array($position) && isset($position["pName"])) ? $position["pName"] : "Unknown position";
             form::inpInfo(
                 " ",
-                "This person is already hired as <strong>{$emplData["afHiredPosition"]}</strong>. He/she is now applying as: <strong>{$position["pName"]}</strong>.<br/><a href='".ADMIN."employee-details?id={$emplData["afID"]}' target='_blank'>View profile >></a>",
+                "This person is already hired as <strong>{$emplData["afHiredPosition"]}</strong>. He/she is now applying as: <strong>{$applyPositionName}</strong>.<br/><a href='".ADMIN."employee-details?id={$emplData["afID"]}' target='_blank'>View profile >></a>",
                 $args3
             );
         } else {
@@ -689,7 +701,9 @@ class ApplicationView extends AppView
                     $list["positions"][0] = "Not sure";
                 } else {
                     $missed = PositionModel::dataById($data[$f]);
-                    $list["positions"][$data[$f]] = $missed["pName"];
+                    $list["positions"][$data[$f]] = (is_array($missed) && isset($missed["pName"]))
+                        ? $missed["pName"]
+                        : "Unknown position (#{$data[$f]})";
                 }
             }
             $list["positions"] = [$data[$f] => $list["positions"][$data[$f]]];
@@ -713,9 +727,12 @@ class ApplicationView extends AppView
             );
         }
         
-		  if ($list["positions"][$data[$f]] == 'Not sure' ) $sal='Not specified';
-        $f = $pg["pfx"] . "DesiredSalary";	  
-		  $sal = PositionModel::formatSalary($data[$f]) . " " . strtolower($data[$pg["pfx"] . "DesiredSalaryType"]);
+        $f = $pg["pfx"] . "DesiredSalary";
+        if (($list["positions"][$data[$pg["pfx"] . "PID"]] ?? '') === 'Not sure') {
+            $sal = 'Not specified';
+        } else {
+            $sal = PositionModel::formatSalary($data[$f]) . " " . strtolower((string)($data[$pg["pfx"] . "DesiredSalaryType"] ?? ''));
+        }
 		
 		 form::inpInfo(
             $lbls[($f = $pg["pfx"] . "DesiredSalary")] . ":",
@@ -728,7 +745,7 @@ class ApplicationView extends AppView
         form::inpField(
             $lbls[($f = $pg["pfx"] . "Skills")] . ":",
             $f,
-            str_replace("|", ", ", $data[$f]),
+            str_replace("|", ", ", (string)($data[$f] ?? '')),
             $args + array("readonly" => "readonly")
         );
 
@@ -1000,17 +1017,15 @@ class ApplicationView extends AppView
         form::inpField(
             $lbls[($f = $pg["pfx"] . "Comments")] . ":",
             $f,
-            htmlspecialchars($data[$f]),
+            htmlspecialchars((string)($data[$f] ?? '')),
             $args + array("type" => "textarea", "rows" => "6")
         );
         form::html('<hr/></div>');
 
-        // Hide hired fields for interviewers, or when status is not Hired
-        if (RoleHelper::isInterviewer()) {
-            $infoDisplay = ' style="display:none;" ';
-        } elseif (
+        if (!RoleHelper::isInterviewer()) {
+        if (
             ($data[$pg["pfx"] . "Active"] === 'Hired') ||
-            (filter_input(INPUT_POST, $pg["pfx"] . "Active") === "Hired")
+            (cf::requestStr(INPUT_POST, $pg["pfx"] . "Active") === "Hired")
         ) {
             $infoDisplay = "";
         } else {
@@ -1184,6 +1199,7 @@ class ApplicationView extends AppView
 
 
         form::html('<hr/></div>');
+        }
 
         // =====================================================
 // ASSIGN INTERVIEWERS + INTERVIEW NOTES (inside main form)
@@ -1510,7 +1526,7 @@ foreach ($assignedRoundRows as $ar) {
     }
 
         // Close main form and panel — after interviewer section
-        form::closeTag("form");
+        form::closeTag(RoleHelper::isInterviewer() ? "div" : "form");
         form::codeStyle(true, 1, true);
         form::closeTag("div", array("class" => "form-panel"));
 

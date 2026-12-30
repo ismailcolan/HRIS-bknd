@@ -140,7 +140,7 @@ $args = self::$fldArgsBase;
             $f,
             PositionModel::AllActiveKeyName(null, true),
             empty($data[$f]) ? [] : $data[$f],
-            $args1 + array("type" => "checkbox", "id" > "onboarding_positions")
+            $args1 + array("type" => "checkbox", "id" => "credentialing_positions")
         );
 		
 		if ($data['cNotApplForSomeEmployees']=="yes") $checked='checked'; else $checked='';
@@ -189,7 +189,7 @@ $args = self::$fldArgsBase;
 //            " ",
 //            $f,
 //            $tfDims,
-//            isset($data[$f]) ? $data[$f] : filter_input(INPUT_POST, $f, FILTER_SANITIZE_STRING),
+//            isset($data[$f]) ? $data[$f] : cf::requestStr(INPUT_POST, ),
 //            $args
 //        );
 
@@ -219,7 +219,7 @@ $args = self::$fldArgsBase;
             "",
             $f,
             $tfDims,
-            isset($data[$f]) ? $data[$f] : filter_input(INPUT_POST, $f, FILTER_SANITIZE_STRING),
+            isset($data[$f]) ? $data[$f] : cf::requestStr(INPUT_POST, $f, 'day(s)'),
             ["class" => "form-control"]
         );
         form::closeDiv(["class" => "col-sm-3 col-md-2 col-lg-2"]);
@@ -264,7 +264,7 @@ $args = self::$fldArgsBase;
             "",
             $f,
             $tfDims,
-            isset($data[$f]) ? $data[$f] : filter_input(INPUT_POST, $f, FILTER_SANITIZE_STRING),
+            isset($data[$f]) ? $data[$f] : cf::requestStr(INPUT_POST, $f, 'day(s)'),
             ["class" => "form-control"]
         );
         form::closeDiv(["class" => "col-sm-3 col-md-2 col-lg-2"]);
@@ -382,6 +382,33 @@ $args = self::$fldArgsBase;
     }
 
 
+    /**
+     * Max expiration / min completion dates for the employee upload popup (from credential renewal settings).
+     * @return array{0:int,1:string,2:string} withExpDate, expDate, complDate (use "0" when not applicable)
+     */
+    private static function credentialingUploadDateLimits(array $item)
+    {
+        $withExpDate = 0;
+        $expDate = '0';
+        $complDate = '0';
+
+        if (($item['cType'] ?? '') === 'recurring' && ($item['cHasExpirationDate'] ?? '') === 'yes') {
+            $withExpDate = 1;
+            $date = new DateTime();
+            cf::addTimeFrameToDate($date, $item['cRenewalTimeFrameNum'], $item['cRenewalTimeFrameDim']);
+            $expDate = $date->format(USER_DATE);
+        } elseif (($item['cImportantWhenDocCompleated'] ?? '') === 'yes') {
+            $date = new DateTime();
+            $interval = cf::timeFrameInterval($item['cRenewalTimeFrameNum'], $item['cRenewalTimeFrameDim']);
+            if ($interval instanceof DateInterval) {
+                $date->sub($interval);
+            }
+            $complDate = $date->format(USER_DATE);
+        }
+
+        return [$withExpDate, $expDate, $complDate];
+    }
+
     public static function RenderCredentialings($data = [], $isDone = false, $isAdmin = false, $isPreviousPositions = false)
     {
         
@@ -423,14 +450,18 @@ $args = self::$fldArgsBase;
 			   $due_date = DateTime::createFromFormat(MYSQL_DATE_TIME,$item["ecDueDate"]);
 				
 			     
-                if(
-					  (!$isDone && $due_date->getTimestamp() < $today->getTimestamp())
-					|| 
-					  (
-						$item["cType"]=='recurring' && $item["cOldType"]=='one-time' &&
-					    $item["ecUploadedOn"]== NULL && $item["ecExpiredDate"] == NULL 
-					  )
-				   ) {
+                $isOverdue = (
+                      (!$isDone && $due_date && $due_date->getTimestamp() < $today->getTimestamp())
+                    || 
+                      (
+                        $item["cType"]=='recurring' && $item["cOldType"]=='one-time' &&
+                        $item["ecUploadedOn"]== NULL && $item["ecExpiredDate"] == NULL 
+                      )
+                   );
+                if ($isOverdue && EmployeeCredentialingModel::credentialingHasActiveCoverage($item['ecAFID'], $item['ecCID'])) {
+                    $isOverdue = false;
+                }
+                if ($isOverdue) {
                     form::openTag("tr", ["style"=>"color: red;"]);
                 } else {
                     form::openTag("tr");
@@ -525,32 +556,7 @@ $args = self::$fldArgsBase;
 					    $item["ecUploadedOn"]== NULL && $item["ecExpiredDate"] == NULL 
 					  )   $t='n.a.';
 					  else {
-						if ($item['cType'] === "recurring" && $item['cHasExpirationDate']=='yes'){
-						
-							$withExpDate=1; 
-							$complDate=0;
-							$ti=  $item['cRenewalTimeFrameNum'].' '.$item['cRenewalTimeFrameDim'];
-							
-							$date = new DateTime();//$item["ecExpiredDate"]);
-							$date->add(date_interval_create_from_date_string($ti));
-							$expDate = $date->format(USER_DATE);
-							
-					   }
-						else {
-							//echo '>>>>'.$item['cImportantWhenDocCompleated'];
-							$withExpDate=0;
-							$expDate=0;
-							$complDate=0;
-							if (($item['cType'] === "recurring" && $item['cImportantWhenDocCompleated']=='yes')){
-								$ti=  $item['cRenewalTimeFrameNum'].' '.$item['cRenewalTimeFrameDim'];
-								$date = new DateTime();
-								$date->sub( date_interval_create_from_date_string($ti));
-								$complDate = $date->format(USER_DATE);
-							
-							}
-						}
-						//print_r($item);echo '<hr>';
-						//{$withExpDate},{$expDate},{$complDate}
+                        list($withExpDate, $expDate, $complDate) = self::credentialingUploadDateLimits($item);
 					   $t="<a href='' 
 					   onclick='return uploadCredentialingFile({$item["ecID"]}, {$withExpDate},\"{$expDate}\",\"{$complDate}\");'>
 					   Upload file >></a>";
@@ -577,7 +583,7 @@ $args = self::$fldArgsBase;
         form::closeTag("div", array("class" => "form-panel"));
     }
 
-    public static function RenderCredentialingsForAdmin($data = [])
+    public static function RenderCredentialingsForAdmin($data = [], $employeeFront = false)
     {
 //echo "<pre>";print_r($data);echo "</pre>";
         form::codeStyle(true, 1, false);
@@ -605,8 +611,11 @@ $args = self::$fldArgsBase;
             foreach ($data as $item) {
                 if (!empty($item["ecUploadedOn"])) {
                     $status = '<span class="text-green">Done</span>';
+                    form::openTag("tr");
                 } else {
-                    if (strtotime($item["ecDueDate"]) < time()) {
+                    $overdue = strtotime($item["ecDueDate"]) < time()
+                        && !EmployeeCredentialingModel::credentialingHasActiveCoverage($item['ecAFID'], $item['ecCID']);
+                    if ($overdue) {
                         $status = '<span class="text-red">Overdue</span>';
                         form::openTag("tr", ["style"=>"color:red;"]);
                     } else {
@@ -641,7 +650,18 @@ $args = self::$fldArgsBase;
 					
                     form::Tag("", "td");
                     form::Tag($status, "td");
-                    form::Tag("", "td");
+                    if ($employeeFront) {
+                        list($withExpDate, $expDate, $complDate) = self::credentialingUploadDateLimits($item);
+                        $actions = '<a class="text-blue" href="" onclick="return uploadCredentialingFile('
+                            . (int) $item['ecID'] . ', ' . $withExpDate . ', \''
+                            . $expDate . '\', \'' . $complDate . '\');">Upload file</a>';
+                        if ($item['ecNotApplicForMe']=='yes') {
+                            $actions .= '<span style="color:gray"> | </span><a href="javascript:void()" onclick="if (confirm(\'Are you sure this document is not applicable to you?\')) location.href=\'credentialings?skip='.$item["ecID"].'\'">Skip (n/a)</a>';
+                        }
+                        form::Tag($actions, "td");
+                    } else {
+                        form::Tag("", "td");
+                    }
                 } else {
 					    if ($item['ecIsApplicableForMe']=='no') 
 							$tg='n.a.';
@@ -654,11 +674,18 @@ $args = self::$fldArgsBase;
 						if ($item['ecIsApplicableForMe']=='no') $status='NA';
                     form::Tag($status, "td");
 					
-					    if ($item['ecIsApplicableForMe']=='no')// && $item['	ecNotApplicForMe']=='yes') 
-							$tg="<a class=\"text-blue\" href='" . ADMIN . "employee-details?id={$item["ecAFID"]}&cmd=undo_applicable&ecID={$item["ecID"]}' onclick='return confirm(\"Please confirm un-do not applicable status.\")'>un-do \"not applicable\" status</a>";
-						else
+					    if ($item['ecIsApplicableForMe']=='no') {
+							if ($employeeFront) {
+								$tg = '';
+							} else {
+								$tg="<a class=\"text-blue\" href='" . ADMIN . "employee-details?id={$item["ecAFID"]}&cmd=undo_applicable&ecID={$item["ecID"]}' onclick='return confirm(\"Please confirm un-do not applicable status.\")'>un-do \"not applicable\" status</a>";
+							}
+						} elseif ($employeeFront) {
+							$tg="<a class=\"text-blue\" href='" . WP . "credentialings?download={$item["ecID"]}'>Download file</a>";
+						} else {
 							$tg="<a class=\"text-blue\" href='" . WP . "credentialings?download={$item["ecID"]}'>Download file</a> | 
                             <a class=\"text-blue\" href='" . ADMIN . "employee-details?id={$item["ecAFID"]}&cmd=remove&ecID={$item["ecID"]}' onclick='return confirm(\"Please confirm the removal of the file.\")'>Remove file</a>";
+						}
 							
                     form::Tag($tg, "td");
                 }
@@ -754,9 +781,10 @@ $args = self::$fldArgsBase;
 
         form::openDiv(array("class" => "tab-content"));
 
+        $allForEmployee = !empty($data['all']) ? $data['all'] : array_merge($ProcessedPending, $ProcessedCompleted);
+
         form::openDiv(array("id" => "pending-tasks", "class" => "tab-pane fade" . ($activePage == "pending" ? ' in active' : '')));
-        //print_r($ProcessedPending);exit;
-        self::RenderCredentialings($ProcessedPending, false);
+        self::RenderCredentialingsForAdmin($allForEmployee, true);
         form::closeDiv(array("id" => "pending-tasks"));
 
         form::openDiv(array("id" => "completed-tasks", "class" => "tab-pane fade" . ($activePage == "completed" ? ' in active' : '')));

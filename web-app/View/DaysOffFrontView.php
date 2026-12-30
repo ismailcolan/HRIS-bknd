@@ -47,8 +47,7 @@ class DaysOffFrontView extends AppView{
 		</div>	';
 		
 		foreach($data['years'] as $k=>$year){
-		$total1 =cf::getEmployeePaidDaysOff($year, $_r['afID']);
-        //<<< DaysOffFrontModel::getDefaultDays($_r['afID'],$year,'Vacation');
+		$total1 = DaysOffFrontModel::getDefaultDays($_r['afID'], $year, 'Vacation');
 		
 		$used1 = DaysOffFrontModel::getUsedDays($_r['afID'],$year,['Vacation','Sick leave'],'paid');
 		$remain1 = $total1-$used1;
@@ -832,8 +831,7 @@ class DaysOffFrontView extends AppView{
 		</div>	';
 		
 		foreach($data['years'] as $k=>$year){
-		$total1 = cf::getEmployeePaidDaysOff($year, AppModel::$usr['afID']);
-        //cf::getEmployeePastPaidDaysOff($year,AppModel::$usr['afID']);  //DaysOffFrontModel::getDefaultDays(AppModel::$usr['afID'],$year,'Vacation');
+		$total1 = DaysOffFrontModel::getDefaultDays(AppModel::$usr['afID'], $year, 'Vacation');
 		$used1 = DaysOffFrontModel::getUsedDays(AppModel::$usr['afID'],$year,['Vacation','Sick leave'],'paid');
 		$remain1 = $total1-$used1;
 		if ($remain1<0) $remain1=0;

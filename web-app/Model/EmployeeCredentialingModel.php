@@ -158,10 +158,164 @@ XOR
             }
         }
         //print ($q);
-        $Processed = SkipUloadedCredentials($data);
-        
+        $Processed = self::dropStalePendingCredentialings(SkipUloadedCredentials($data));
+
+        if ($mode === 'admin') {
+            $Processed = self::ensureCredentialingTypesVisible($afID, $Processed);
+            $Processed = self::collapseCredentialingDisplayRows($Processed);
+        }
+
         return ($Processed);
-        
+
+    }
+
+    /**
+     * If SkipUloadedCredentials dropped every row for a credentialing type, restore the best row from DB.
+     */
+    public static function ensureCredentialingTypesVisible($afID, array $rows)
+    {
+        $afID = (int) $afID;
+        $present = [];
+        foreach ($rows as $row) {
+            $present[(int) $row['ecCID']] = true;
+        }
+        $q = 'SELECT DISTINCT ecCID FROM ' . self::$dt['tbl'] . ' WHERE ecAFID=' . $afID . ' AND ecActive="Yes"';
+        $types = db::PrepareLoad($q);
+        if ($types === false) {
+            return $rows;
+        }
+        foreach ($types as $type) {
+            $cID = (int) $type['ecCID'];
+            if (isset($present[$cID])) {
+                continue;
+            }
+            $best = self::loadBestCredentialingRowForDisplay($afID, $cID);
+            if ($best !== false) {
+                $best['cName'] = htmlspecialchars($best['cName']);
+                $rows[] = $best;
+                $present[$cID] = true;
+            }
+        }
+        return $rows;
+    }
+
+    public static function loadBestCredentialingRowForDisplay($afID, $cID)
+    {
+        $afID = (int) $afID;
+        $cID = (int) $cID;
+        $q = 'SELECT ec.*, c.* FROM ' . self::$dt['tbl'] . ' ec
+            LEFT JOIN credentialings c ON c.cID = ec.ecCID
+            WHERE ec.ecAFID=' . $afID . ' AND ec.ecCID=' . $cID . ' AND ec.ecActive="Yes" AND c.cActive="Yes"
+            ORDER BY (ec.ecUploadedOn IS NULL) ASC, ec.ecUploadedOn DESC, ec.ecDueDate ASC';
+        $rows = db::PrepareLoad($q);
+        if ($rows === false || empty($rows)) {
+            return false;
+        }
+        if (self::credentialingHasActiveCoverage($afID, $cID)) {
+            foreach ($rows as $row) {
+                if (!empty($row['ecUploadedOn']) || !empty($row['ecFileName'])) {
+                    return $row;
+                }
+            }
+        }
+        foreach ($rows as $row) {
+            if (empty($row['ecUploadedOn']) && empty($row['ecFileName'])) {
+                return $row;
+            }
+        }
+        return $rows[0];
+    }
+
+    /** One row per credentialing type for admin/employee lists (latest upload, else nearest open item). */
+    public static function collapseCredentialingDisplayRows(array $rows)
+    {
+        if (count($rows) < 2) {
+            return $rows;
+        }
+        $byCredentialing = [];
+        foreach ($rows as $row) {
+            $byCredentialing[$row['ecCID']][] = $row;
+        }
+        $collapsed = [];
+        foreach ($byCredentialing as $group) {
+            $afID = (int) $group[0]['ecAFID'];
+            $cID = (int) $group[0]['ecCID'];
+            $withUpload = array_values(array_filter($group, static function ($r) {
+                return !empty($r['ecUploadedOn']) || !empty($r['ecFileName']);
+            }));
+            if (!empty($withUpload) && self::credentialingHasActiveCoverage($afID, $cID)) {
+                usort($withUpload, static function ($a, $b) {
+                    return strtotime($b['ecUploadedOn'] ?? '1970-01-01') <=> strtotime($a['ecUploadedOn'] ?? '1970-01-01');
+                });
+                $collapsed[] = $withUpload[0];
+                continue;
+            }
+            $open = array_values(array_filter($group, static function ($r) {
+                return empty($r['ecUploadedOn']) && empty($r['ecFileName']);
+            }));
+            if (!empty($open)) {
+                usort($open, static function ($a, $b) {
+                    return strtotime($a['ecDueDate'] ?? '1970-01-01') <=> strtotime($b['ecDueDate'] ?? '1970-01-01');
+                });
+                $collapsed[] = $open[0];
+                continue;
+            }
+            if (!empty($withUpload)) {
+                usort($withUpload, static function ($a, $b) {
+                    return strtotime($b['ecUploadedOn'] ?? '1970-01-01') <=> strtotime($a['ecUploadedOn'] ?? '1970-01-01');
+                });
+                $collapsed[] = $withUpload[0];
+                continue;
+            }
+            $collapsed[] = $group[0];
+        }
+        return $collapsed;
+    }
+
+    /**
+     * Latest expiration among active rows for this employee/credentialing type.
+     */
+    public static function getLatestExpirationDate($afID, $cID)
+    {
+        $afID = (int) $afID;
+        $cID = (int) $cID;
+        $q = 'SELECT MAX(ecExpiredDate) AS mx FROM ' . self::$dt['tbl'] .
+            ' WHERE ecAFID=' . $afID . ' AND ecCID=' . $cID . ' AND ecActive="Yes" AND ecExpiredDate IS NOT NULL';
+        $row = db::PrepareLoadSingleRow($q);
+        if (empty($row['mx'])) {
+            return null;
+        }
+        return $row['mx'];
+    }
+
+    /** Credentialing is still within its renewal/expiration window. */
+    public static function credentialingHasActiveCoverage($afID, $cID)
+    {
+        $latest = self::getLatestExpirationDate($afID, $cID);
+        if ($latest === null) {
+            return false;
+        }
+        return strtotime($latest) >= time();
+    }
+
+    /**
+     * Drop duplicate open rows that are overdue while a valid expiration still exists (cron duplicates).
+     */
+    public static function dropStalePendingCredentialings(array $rows)
+    {
+        if (empty($rows)) {
+            return $rows;
+        }
+        $filtered = [];
+        foreach ($rows as $row) {
+            if (empty($row['ecUploadedOn']) && !empty($row['ecDueDate']) && strtotime($row['ecDueDate']) < time()) {
+                if (self::credentialingHasActiveCoverage($row['ecAFID'], $row['ecCID'])) {
+                    continue;
+                }
+            }
+            $filtered[] = $row;
+        }
+        return $filtered;
     }
 
 
@@ -219,6 +373,52 @@ select * from (SELECT * FROM `employee_credentialing` LEFT JOIN `credentialings`
         }
 		
 		
+    }
+
+    /**
+     * Create missing position credentialing rows (employees added under Admin → Employees, not via Applications).
+     */
+    public static function syncCredentialingsForEmployee($afID)
+    {
+        $afID = (int) $afID;
+        if ($afID < 1) {
+            return;
+        }
+        $emp = db::PrepareLoadSingleRow(
+            'SELECT afHiredForPID, afStartDate, afActive FROM apply_forms WHERE afID=' . $afID
+        );
+        if ($emp === false || ($emp['afActive'] ?? '') !== 'Hired') {
+            return;
+        }
+        $pid = (int) $emp['afHiredForPID'];
+        if ($pid < 1) {
+            return;
+        }
+        $expected = (int) db::PrepareLoadSingleCellValue(
+            'SELECT COUNT(DISTINCT c.cID) FROM credentialings c
+             INNER JOIN credentialing_positions cp ON cp.cpCID = c.cID
+             WHERE c.cActive=\'Yes\' AND cp.cpPID=' . $pid
+        );
+        if ($expected < 1) {
+            return;
+        }
+        $have = (int) db::PrepareLoadSingleCellValue(
+            'SELECT COUNT(DISTINCT ec.ecCID) FROM employee_credentialing ec
+             INNER JOIN credentialings c ON c.cID = ec.ecCID AND c.cActive=\'Yes\'
+             INNER JOIN credentialing_positions cp ON cp.cpCID = c.cID AND cp.cpPID=' . $pid . '
+             WHERE ec.ecAFID=' . $afID . ' AND ec.ecActive=\'Yes\''
+        );
+        if ($have >= $expected) {
+            return;
+        }
+        $startDate = DateTime::createFromFormat(MYSQL_DATE, $emp['afStartDate']);
+        if ($startDate === false) {
+            $startDate = DateTime::createFromFormat('Y-m-d', (string) $emp['afStartDate']);
+        }
+        if ($startDate === false) {
+            $startDate = new DateTime();
+        }
+        self::AssignEmployeeCredentialings($afID, $pid, $startDate);
     }
 
     public static function SetCredentialRenewalDate($ecID, $newDate,$emptyFileName)
@@ -317,7 +517,7 @@ select * from (SELECT * FROM `employee_credentialing` LEFT JOIN `credentialings`
                 if ($data["cType"] === "recurring") {
                     val::init("server");
                     if (val::required("credentialingExpDate", "") && val::validDate("credentialingExpDate")) {
-                        $data["ecExpiredDateObj"] = DateTime::createFromFormat(USER_DATE, filter_input(INPUT_POST, "credentialingExpDate", FILTER_SANITIZE_STRING));
+                        $data["ecExpiredDateObj"] = DateTime::createFromFormat(USER_DATE, cf::requestStr(INPUT_POST, "credentialingExpDate"));
                         if ($data["ecExpiredDateObj"]) {
                             $now = new DateTime();
                             if($data["ecExpiredDateObj"] < $now) {
@@ -372,9 +572,8 @@ select * from (SELECT * FROM `employee_credentialing` LEFT JOIN `credentialings`
     public static function AddRecord($afID, $data, $skipCheck = false) {
 	
 		if ($data['cHasExpirationDate'] =='no') {
-			$ti=  $data['cRenewalTimeFrameNum'].' '.$data['cRenewalTimeFrameDim'];		
 			$date = new DateTime();
-			$date->add(date_interval_create_from_date_string($ti));
+			cf::addTimeFrameToDate($date, $data['cRenewalTimeFrameNum'], $data['cRenewalTimeFrameDim']);
 			$data["ecExpiredDate"] = $date->format(MYSQL_DATE_TIME); 
 			$expDate = strtotime($data["ecExpiredDate"], time());
 			$timeframe = $expDate;
@@ -445,26 +644,22 @@ select * from (SELECT * FROM `employee_credentialing` LEFT JOIN `credentialings`
 			
 			if ($data['cType'] == 'one-time'){
 				$data["cExpiredDate"] = val::currentDate(MYSQL_DATE);
-				$ti = $data["cTimeFrameNum"].' '.$data["cTimeFrameDim"];
-				$DueDate=DateTime::createFromFormat(MYSQL_DATE,$data["cExpiredDate"] );
-				$DueDate->add(date_interval_create_from_date_string($ti));
+				$DueDate = DateTime::createFromFormat(MYSQL_DATE, $data["cExpiredDate"]);
+				cf::addTimeFrameToDate($DueDate, $data["cTimeFrameNum"], $data["cTimeFrameDim"]);
 				$data["cDueDate"] = $DueDate->format(MYSQL_DATE_TIME);
 			}
 			
 			if ($data['cType'] == 'recurring'){
 				if (! isset($data['ecAFID']) || self::firstTimeInsert($data['ecAFID'],$data['ecCID'])){
 					$data["cExpiredDate"] = val::currentDate(MYSQL_DATE);
-					$ti = $data["cTimeFrameNum"].''.$data["cTimeFrameDim"];
-					$DueDate=DateTime::createFromFormat(MYSQL_DATE,$data["cExpiredDate"] );
-					$DueDate->add(date_interval_create_from_date_string($ti));
+					$DueDate = DateTime::createFromFormat(MYSQL_DATE, $data["cExpiredDate"]);
+					cf::addTimeFrameToDate($DueDate, $data["cTimeFrameNum"], $data["cTimeFrameDim"]);
 					$data["cDueDate"] = $DueDate->format(MYSQL_DATE_TIME);
-					//echo $data["cExpiredDate"].' '.$data["cDueDate"];exit;
 				}
 				else {
 					$data["cExpiredDate"] = $data["ecDueDate"];
-					$ti = $data['cRenewalTimeFrameNum'].''.$data['cRenewalTimeFrameDim'];
-					$DueDate=DateTime::createFromFormat(MYSQL_DATE_TIME,$data["cExpiredDate"] );
-					$DueDate->add(date_interval_create_from_date_string($ti));
+					$DueDate = DateTime::createFromFormat(MYSQL_DATE_TIME, $data["cExpiredDate"]);
+					cf::addTimeFrameToDate($DueDate, $data['cRenewalTimeFrameNum'], $data['cRenewalTimeFrameDim']);
 					$data["cDueDate"] = $DueDate->format(MYSQL_DATE_TIME);
 				}
 			}
@@ -472,18 +667,14 @@ select * from (SELECT * FROM `employee_credentialing` LEFT JOIN `credentialings`
 			if ($data['cHasExpirationDate'] == 'yes' && isset($_POST['credentialingExpDate'])){
 				$date=DateTime::createFromFormat(USER_DATE,$_POST['credentialingExpDate']);
 				$data["cExpiredDate"]=$date->format(MYSQL_DATE_TIME);
-				$ti= $data['cRenewalTimeFrameNum'].' '.$data['cRenewalTimeFrameDim'];
-				
-				$date->add(date_interval_create_from_date_string($ti));
-				//$data["cDueDate"]=$today->format(MYSQL_DATE_TIME);
+				cf::addTimeFrameToDate($date, $data['cRenewalTimeFrameNum'], $data['cRenewalTimeFrameDim']);
 				$data["cDueDate"]=$data["cExpiredDate"];
 			}
 			
 			if ($data['cHasExpirationDate'] == 'no' && isset($data['ecAFID'])){
 				//Auto-set Expiration Date to: Today + Renewal Time Frame
-				$ti= $data['cRenewalTimeFrameNum'].' '.$data['cRenewalTimeFrameDim'];
 				$today = new DateTime();
-				$today->add(date_interval_create_from_date_string($ti));
+				cf::addTimeFrameToDate($today, $data['cRenewalTimeFrameNum'], $data['cRenewalTimeFrameDim']);
 				$data["cExpiredDate"]=$today->format(MYSQL_DATE_TIME);
 				$data["cDueDate"]=$data["cExpiredDate"];
 				
@@ -492,10 +683,8 @@ select * from (SELECT * FROM `employee_credentialing` LEFT JOIN `credentialings`
 				}
 				if ($data['cImportantWhenDocCompleated'] == 'yes'){
 					// Auto-set Expiration Date to: (Document Completion Date) + (Renewal Time Frame)
-					$Date=DateTime::createFromFormat(USER_DATE,$_POST['credentialingComplDate']);
-					//$data["cExpiredDate"]=$Date->format(MYSQL_DATE_TIME);
-					$ti= $data['cRenewalTimeFrameNum'].' '.$data['cRenewalTimeFrameDim'];
-					$Date->add(date_interval_create_from_date_string($ti));
+					$Date = DateTime::createFromFormat(USER_DATE, cf::requestStr(INPUT_POST, 'credentialingComplDate'));
+					cf::addTimeFrameToDate($Date, $data['cRenewalTimeFrameNum'], $data['cRenewalTimeFrameDim']);
 					$data["cDueDate"] = $Date->format(MYSQL_DATE_TIME);
 					$data["cExpiredDate"]= $data["cDueDate"];
 					//echo '>>>>'.$data["cExpiredDate"].' '.$data["cDueDate"];exit;

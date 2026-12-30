@@ -72,14 +72,17 @@ class DaysOffFrontModel extends AppModel
 			$user=db::PrepareLoadSingleRow($q);
 		}
 		
-		if (in_array($vacType,array('Vacation','Sick leave'))) $daysPerYear=cf::getEmployeePaidDaysOff($year,$userID);//  //$user['afVacationDays'];
-		else if($vacType=='CE') $daysPerYear=$user['afCEDays'];
-		else $daysPerYear='N/A';
-
-		if(strpos($user['afStartDate'],(string)$year)!== false && $daysPerYear!=0) 
-		  $daysPerYear=round(cf::getDaysToAsPercent($user['afStartDate']) * $daysPerYear +0.5);
-	   
-	   return $daysPerYear;
+		if (in_array($vacType,array('Vacation','Sick leave'))) {
+			return cf::getEmployeePaidDaysOff($year, $userID);
+		}
+		if ($vacType == 'CE') {
+			$daysPerYear = isset($user['afCEDays']) ? (int) $user['afCEDays'] : 0;
+			if ($daysPerYear <= 0) {
+				return $daysPerYear;
+			}
+			return cf::applyFirstYearDaysOffProration($daysPerYear, $user['afStartDate'], $year);
+		}
+		return 'N/A';
 	}
 	
 	

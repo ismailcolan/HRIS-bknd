@@ -29,6 +29,7 @@ class Positions extends PageAdmin
         $pg["inactive-list"]=   array("url" => "inactive-".strtolower($pg["items"]), "title" => "Inactive ".strtolower($pg["items"]));
         $pg["summary"]      =   array("url" => strtolower($pg["item"]), "title" => $pg["item"]);
         $pg["details"]      =   array("url" => strtolower($pg["item"])."-details", "title" => $pg["item"]);
+        $pg["assignments"]  =   array("url" => strtolower($pg["item"])."-assignments", "title" => "Credentialing, Onboarding & Off-boarding");
         $pg["tbl"]          =   $M::$dt["tbl"];
         $pg["key"]          =   $M::$dt["key"];
         $pg["pfx"]          =   $M::$dt["pfx"];
@@ -54,14 +55,24 @@ if(in_array($adminSection::$rq, array("list", "inactive-list"))) {
 } else if($adminSection::$rq === "summary") {
     $adminSection->Summary();
 }  else if($adminSection::$rq === "details") {
-    if(filter_input(INPUT_GET, "cmd", FILTER_SANITIZE_STRING)=== "trash") {
+    if(cf::requestStr(INPUT_GET, "cmd")=== "trash") {
         $adminSection->Delete();
-    } else if(filter_input(INPUT_GET, "cmd", FILTER_SANITIZE_STRING)=== "restore") {
+    } else if(cf::requestStr(INPUT_GET, "cmd")=== "restore") {
         $adminSection->Reactivate();
     } else if(filter_input(INPUT_SERVER, "REQUEST_METHOD") === "POST" || $_SERVER['REQUEST_METHOD'] === 'POST') {
         $adminSection->DetailsSave();
     } else {
         $adminSection->Details();
+    }
+} else if($adminSection::$rq === "assignments") {
+    if(filter_input(INPUT_SERVER, "REQUEST_METHOD") === "POST" || $_SERVER['REQUEST_METHOD'] === 'POST') {
+        if(filter_has_var(INPUT_POST, "copy-btn")) {
+            $adminSection->AssignmentsCopy();
+        } else {
+            $adminSection->AssignmentsSave();
+        }
+    } else {
+        $adminSection->Assignments();
     }
 }
 
