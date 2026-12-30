@@ -623,9 +623,58 @@ public static function getWorkdaysBetween($date1, $date2, $workSat = FALSE, $pat
 		return 1;
 	}
     
+    public static function employeeHasReachedYear3ByYearEnd($dateHired, $year)
+    {
+        $hiredYmd = val::convDate(MYSQL_DATE, 'Y-m-d', $dateHired);
+        if ($hiredYmd === '' || $hiredYmd === false || $hiredYmd === '0000-00-00') {
+            $ts = strtotime($dateHired);
+            $hiredYmd = ($ts !== false) ? date('Y-m-d', $ts) : '';
+        }
+        if ($hiredYmd === '' || $hiredYmd === '0000-00-00') {
+            return false;
+        }
+        $hired = DateTime::createFromFormat('Y-m-d', $hiredYmd);
+        $yearEnd = DateTime::createFromFormat('Y-m-d', ((int) $year) . '-12-31');
+        if (!$hired || !$yearEnd) {
+            return false;
+        }
+        $thirdAnniversary = clone $hired;
+        $thirdAnniversary->modify('+3 years');
+        return $yearEnd >= $thirdAnniversary;
+    }
+
+    public static function getPositionYear3VacationDays(array $employeeRow, $year)
+    {
+        $pid = isset($employeeRow['afHiredForPID']) ? (int) $employeeRow['afHiredForPID'] : 0;
+        if ($pid <= 0) {
+            return null;
+        }
+        $pos = db::PrepareLoadSingleRow("SELECT pVacationDays, pVacationDaysFromYear3 FROM positions WHERE pID=" . $pid);
+        if ($pos === false) {
+            return null;
+        }
+        $year3Days = isset($pos['pVacationDaysFromYear3']) ? (int) $pos['pVacationDaysFromYear3'] : 0;
+        if ($year3Days <= 0) {
+            return null;
+        }
+        $baseDays = isset($pos['pVacationDays']) ? (int) $pos['pVacationDays'] : 0;
+        $hired = (!empty($employeeRow['afDateHired']) && $employeeRow['afDateHired'] !== '0000-00-00')
+            ? $employeeRow['afDateHired']
+            : (isset($employeeRow['afStartDate']) ? $employeeRow['afStartDate'] : '');
+        if (self::employeeHasReachedYear3ByYearEnd($hired, $year)) {
+            return $year3Days;
+        }
+        return $baseDays;
+    }
+
     public static function getPolicy($afID){
             $q="SELECT * FROM `apply_forms` WHERE afID  =".$afID."  AND `afActive` = 'Hired'";
             $res=db::PrepareLoadSingleRow($q);
+
+            $positionDays = is_array($res) ? self::getPositionYear3VacationDays($res, date('Y')) : null;
+            if ($positionDays !== null) {
+                return $positionDays;
+            }
             
             $dateStart = val::convDate(MYSQL_DATE,'Y-m-d',$res['afStartDate']);
             $dateNow = date('Y-m-d');
@@ -655,7 +704,10 @@ public static function getWorkdaysBetween($date1, $date2, $workSat = FALSE, $pat
             return (int) $res['afVacationDays'];
         }
 
-        if (isset($res['afVacationDays']) && $res['afVacationDays'] != '' && (int) $res['afVacationDays'] > 0) {
+        $positionDays = self::getPositionYear3VacationDays($res, $year);
+        if ($positionDays !== null) {
+            $annual = $positionDays;
+        } elseif (isset($res['afVacationDays']) && $res['afVacationDays'] != '' && (int) $res['afVacationDays'] > 0) {
             $annual = (int) $res['afVacationDays'];
         } else {
             $dateStart = val::convDate(MYSQL_DATE,'Y-m-d',$res['afStartDate']);

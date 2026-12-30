@@ -164,6 +164,18 @@ class PositionView extends AppView
             @$data[$f] == 0 ? 0 : @$data[$f],
             $args +['style'=>'width:5em','value'=>@$data[$f] == 0 ? 0 : @$data[$f]]
         );
+
+		if (PositionModel::showsVacationDaysFromYear3($data)) {
+			$year3Val = (isset($data['pVacationDaysFromYear3']) && $data['pVacationDaysFromYear3'] !== '' && $data['pVacationDaysFromYear3'] !== null)
+				? $data['pVacationDaysFromYear3']
+				: '';
+			form::inpField(
+				$lbls[($f = $pg["pfx"] . "VacationDaysFromYear3")] . ":",
+				$f,
+				$year3Val,
+				$args + array('style' => 'width:5em', 'value' => $year3Val)
+			);
+		}
 		
 		form::inpField(
             $lbls[($f = $pg["pfx"] . "CEDays")] . ":",

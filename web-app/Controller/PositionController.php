@@ -53,6 +53,11 @@ class PositionController extends AppController
 			 //   msg::set(TXT_SAVE_OK, "success") : msg::set(TXT_SAVE_ERROR, "error");
 			$skils=implode('|',$_POST['pSkills']);
 			$MinEmplPerPosArr=json_encode($_POST['min_emp']);
+			$year3Sql = '';
+			if (isset($_POST['pVacationDaysFromYear3'])) {
+				$year3Days = ($_POST['pVacationDaysFromYear3'] === '' ? 0 : (int) $_POST['pVacationDaysFromYear3']);
+				$year3Sql = "pVacationDaysFromYear3='{$year3Days}',";
+			}
 			
 			 if(!isset($_GET['id'])) {
 				$q="INSERT INTO positions SET
@@ -67,6 +72,7 @@ class PositionController extends AppController
 				pWelcomeEmail	='{$_POST['pWelcomeEmail']}',
 				pPhisician='{$_POST['pPhisician']}',
 				pVacationDays	='{$_POST['pVacationDays']}',
+				{$year3Sql}
 				pCEDays='{$_POST['pCEDays']}',
 				pMinEmplPerPosArr='{$MinEmplPerPosArr}',
 				TwoWeekNoticeDim='{$_POST['TwoWeekNoticeDim']}',
@@ -85,6 +91,7 @@ class PositionController extends AppController
 				pWelcomeEmail	='{$_POST['pWelcomeEmail']}',
 				pPhisician='{$_POST['pPhisician']}',
 				pVacationDays	='{$_POST['pVacationDays']}',
+				{$year3Sql}
 				pCEDays='{$_POST['pCEDays']}',
 				pMinEmplPerPosArr='{$MinEmplPerPosArr}',
 				TwoWeekNoticeDim='{$_POST['TwoWeekNoticeDim']}',

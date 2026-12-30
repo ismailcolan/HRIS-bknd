@@ -6,10 +6,10 @@ class PositionModel extends AppModel
 
     static $dataAddons = array(), $dt = array("tbl" => "positions", "key" => "pID", "pfx" => "p", "controller" => "PositionController");
     static $mainTblFields = array("pName", "pSkills", "pSalaryType", "pSalaryFrom", "pSalaryTo",
-	"pActive","pWelcomeEmail","pPhisician","pVacationDays","pCEDays");
+	"pActive","pWelcomeEmail","pPhisician","pVacationDays","pVacationDaysFromYear3","pCEDays");
     static $fldLbl = array("pID" => "ID", "pName" => "Position", "pSkills" => "Required skills", "pSalaryType" => "Salary type",
 	"pSalaryFrom" => "Salary from", "pSalaryTo" => "Salary to","pWelcomeEmail"=>"Email Template",
-	"pVacationDays"=>"Annual paid days Vacation","pCEDays"=>"Annual paid days CE");
+	"pVacationDays"=>"Annual paid days Vacation","pVacationDaysFromYear3"=>"Annual paid days Vacation from the 3rd year on","pCEDays"=>"Annual paid days CE");
     static $addonFieldsByTables;
     static $postOverrided = array();
     
@@ -88,6 +88,7 @@ class PositionModel extends AppModel
         self::validateSkills();
         self::validateSalary();
 		 self::validateVacationDays();
+		 self::validateVacationDaysFromYear3();
 		 self::validateCEDays();
 
         if (!isset(PositionController::$id) && val::$runat === "server") { //Fix the MySql problem with more than 1 timestamp
@@ -111,7 +112,11 @@ class PositionModel extends AppModel
 		$res=array();
 		if (!empty($pos)){
 			foreach ($pos as $k=>$r){
-				$res[$r['pID']]=array('vacdays'=>$r['pVacationDays'],'cedays'=>$r['pCEDays']);
+				$res[$r['pID']]=array(
+					'vacdays'=>$r['pVacationDays'],
+					'vacdaysyear3'=>isset($r['pVacationDaysFromYear3']) ? $r['pVacationDaysFromYear3'] : '',
+					'cedays'=>$r['pCEDays']
+				);
 			}
 		}
 		
@@ -124,6 +129,43 @@ class PositionModel extends AppModel
 		val::numMax("pVacationDays",60,"Please enter a valid number between 1 and 60 ");
 		val::numMin("pVacationDays",0,"Please enter a valid number between 0 and 60 ");
 		val::isInt("pVacationDays");
+	}
+
+	public static function year3VacationPositionNames()
+	{
+		return array(
+			'Laboratory Assistant',
+			'Medical Assistant',
+			'Medical Receptionist',
+			'Office Manager',
+			'Surgical Coordinator'
+		);
+	}
+
+	public static function showsVacationDaysFromYear3($data)
+	{
+		$name = '';
+		if (isset($_POST['pName']) && $_POST['pName'] !== '') {
+			$name = trim($_POST['pName']);
+		} elseif (is_array($data) && isset($data['pName'])) {
+			$name = html_entity_decode(strip_tags($data['pName']), ENT_QUOTES);
+		}
+		$year3 = (is_array($data) && isset($data['pVacationDaysFromYear3'])) ? (int) $data['pVacationDaysFromYear3'] : 0;
+		return in_array($name, self::year3VacationPositionNames(), true) || $year3 > 0;
+	}
+
+	private static function validateVacationDaysFromYear3()
+	{
+		if (!filter_has_var(INPUT_POST, "pVacationDaysFromYear3")) {
+			return;
+		}
+		if ($_POST["pVacationDaysFromYear3"] === '' || $_POST["pVacationDaysFromYear3"] === null) {
+			$_POST["pVacationDaysFromYear3"] = 0;
+			return;
+		}
+		val::numMax("pVacationDaysFromYear3",60,"Please enter a valid number between 0 and 60 ");
+		val::numMin("pVacationDaysFromYear3",0,"Please enter a valid number between 0 and 60 ");
+		val::isInt("pVacationDaysFromYear3");
 	}
 	
 	
